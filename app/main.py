@@ -1,10 +1,14 @@
 from fastapi import FastAPI
-from app.api.v1.endpoints import router
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse
 
+from app.api.v1.endpoints import router
 
 
 app = FastAPI(title="AI News Research and Idea Generator")
+
+# CORS (safe for now, can restrict later)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -12,9 +16,13 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# Include API routes
 app.include_router(router)
 
+# Serve static files (CSS, JS if added later)
+app.mount("/static", StaticFiles(directory="app/static"), name="static")
 
+# Serve frontend at root "/"
 @app.get("/")
-def home():
-    return {"message": "Backend running successfully!"}
+async def serve_frontend():
+    return FileResponse("app/static/index.html")
