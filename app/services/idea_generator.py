@@ -90,8 +90,24 @@ class IdeaGenerator:
         )
 
         ideas_text = await self.gemini.raw_prompt(prompt)
-        ideas = [i.strip("•-● ").strip() for i in ideas_text.split("\n") if i.strip()]
-        return ideas[:10]
+
+        cleaned = []
+
+        for line in ideas_text.split("\n"):
+            line = line.strip()
+
+            # Skip intro sentence
+            if line.lower().startswith("here are"):
+                continue
+
+            # Remove numbering like "1.", "2.", etc.
+            line = line.lstrip("0123456789. ").strip()
+
+            if line:
+                cleaned.append(line)
+
+        return cleaned[:5]
+
 
     # --------------------------------------------------
     # GENERATE IDEAS BY KEYWORD (Semantic Filter)
