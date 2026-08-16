@@ -1,42 +1,53 @@
-# src/app/config.py
+# app/config.py
 
 """
-Loads all environment variables from .env using Pydantic BaseSettings.
+Central configuration using Pydantic Settings.
 
-Supports:
-- Gemini API
-- Supabase (optional)
-- SerpAPI (new)
+Handles:
+- Gemini (LLM + embeddings)
+- Supabase (DB)
+- SerpAPI (data ingestion)
 """
 
-from typing import Optional
 from pydantic_settings import BaseSettings
+from supabase import create_client
 
 
 class Settings(BaseSettings):
 
     # -----------------------------
-    # Gemini
+    # Gemini (LLM + Embeddings)
     # -----------------------------
     gemini_api_key: str
     gemini_api_url: str
 
     # -----------------------------
-    # Supabase (optional)
+    # Supabase (DB)
     # -----------------------------
-    supabase_url: Optional[str] = None
-    supabase_key: Optional[str] = None
+    supabase_url: str
+    supabase_service_role_key: str   # 🔥 use only this for backend
 
     # -----------------------------
-    # SerpAPI  (NEW)
+    # SerpAPI (Scraping)
     # -----------------------------
-    serpapi_key: str                 # must exist in .env
+    serpapi_key: str
     serpapi_engine: str = "google_news"
     serpapi_region: str = "IN"
     serpapi_language: str = "en"
+    openai_api_key: str
 
     class Config:
         env_file = ".env"
 
 
+# 🔥 Load settings
 settings = Settings()
+
+
+# -----------------------------
+# Supabase Client (SDK)
+# -----------------------------
+supabase_db = create_client(
+    settings.supabase_url,
+    settings.supabase_service_role_key
+)

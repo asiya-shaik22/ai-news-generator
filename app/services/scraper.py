@@ -76,8 +76,7 @@ class Scraper:
                 "url": link,
                 "title": title,
                 "summary": summary,
-                "snippet": snippet,
-                "raw_html": None  # we are not fetching article HTML here
+                "snippet": snippet
             })
 
         return results

@@ -132,7 +132,6 @@ button:disabled {
 
     <div id="results"></div>
 </div>
-
 <script>
 async function generateIdeas() {
 
@@ -151,54 +150,106 @@ async function generateIdeas() {
     results.innerHTML = "";
 
     try {
-        const response = await fetch("/api/v1/scrape-and-generate", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ keywords: [keyword] })
-        });
 
-        const data = await response.json();
+        // --------------------------------------------------
+        // STEP 1: Run the news ingestion pipeline
+        // --------------------------------------------------
+
+        const pipelineResponse = await fetch(
+            `/api/v1/pipeline?keyword=${encodeURIComponent(keyword)}`,
+            {
+                method: "POST"
+            }
+        );
+
+        if (!pipelineResponse.ok) {
+            const errorText = await pipelineResponse.text();
+            throw new Error(
+                `Pipeline failed (${pipelineResponse.status}): ${errorText}`
+            );
+        }
+
+        const pipelineData = await pipelineResponse.json();
+
+        // --------------------------------------------------
+        // STEP 2: Generate ideas using retrieved articles
+        // --------------------------------------------------
+
+        const ideasResponse = await fetch(
+            `/api/v1/ideas?keyword=${encodeURIComponent(keyword)}`
+        );
+
+        if (!ideasResponse.ok) {
+            const errorText = await ideasResponse.text();
+            throw new Error(
+                `Idea generation failed (${ideasResponse.status}): ${errorText}`
+            );
+        }
+
+        const ideasData = await ideasResponse.json();
 
         loading.style.display = "none";
         btn.disabled = false;
 
+        // --------------------------------------------------
+        // DISPLAY RESULTS
+        // --------------------------------------------------
+
         let html = "";
 
-        // Expanded Keywords
-        if (data.expanded_keywords) {
-            html += `<div class="section"><h2>🔎 Expanded Keywords</h2>`;
-            data.expanded_keywords.forEach(k => {
-                html += `<span class="badge">${k}</span>`;
-            });
-            html += `</div>`;
-        }
-
-        // Stats
-        if (data.saved_articles !== undefined) {
-            html += `<div class="section"><h2>📊 Scraping Stats</h2>
-                <p>Articles Saved: <strong>${data.saved_articles}</strong></p>
-                <p>Duplicates Skipped: <strong>${data.duplicate_articles || 0}</strong></p>
-            </div>`;
-        }
+        // Pipeline result
+        html += `
+            <div class="section">
+                <h2>📊 News Research</h2>
+                <p>${pipelineData.message || "News research completed."}</p>
+            </div>
+        `;
 
         // Ideas
-        if (data.ideas && data.ideas.length > 0) {
-            html += `<div class="section"><h2>💡 Generated Story Ideas</h2>`;
-            data.ideas.forEach((idea, i) => {
-                html += `<div class="idea-card"><strong>${i + 1}.</strong> ${idea}</div>`;
+        if (Array.isArray(ideasData) && ideasData.length > 0) {
+
+            html += `
+                <div class="section">
+                    <h2>💡 Generated Story Ideas</h2>
+            `;
+
+            ideasData.forEach((idea, index) => {
+
+                html += `
+                    <div class="idea-card">
+                        <strong>${index + 1}.</strong> ${idea}
+                    </div>
+                `;
+
             });
+
             html += `</div>`;
+
         } else {
-            html += `<p>No ideas generated.</p>`;
+
+            html += `
+                <div class="section">
+                    <p>No ideas generated.</p>
+                </div>
+            `;
         }
 
         results.innerHTML = html;
 
     } catch (error) {
+
         loading.style.display = "none";
         btn.disabled = false;
-        results.innerHTML = "<p style='color:red;'>Error generating ideas.</p>";
-        console.error(error);
+
+        results.innerHTML = `
+            <div class="section">
+                <p style="color:red;">
+                    ❌ ${error.message}
+                </p>
+            </div>
+        `;
+
+        console.error("Error:", error);
     }
 }
 </script>

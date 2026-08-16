@@ -1,19 +1,17 @@
-# app/services/llm_client.py
-
-"""
-GeminiClient
-------------
-Handles all LLM interactions:
-1. expand_keywords() → returns exactly 10 SEO keywords
-2. raw_prompt() → generic LLM prompt
-"""
-
 import httpx
+import asyncio
 from app.config import settings
 
 
 class GeminiClient:
-    """Async client for Google Gemini API."""
+    """
+    Handles all LLM interactions in a production-safe way.
+
+    IMPORTANT:
+    - Uses retry + exponential backoff
+    - Handles rate limits (429)
+    - Ensures stable response parsing
+    """
 
     def __init__(self):
         self.api_url = settings.gemini_api_url
@@ -21,77 +19,117 @@ class GeminiClient:
         self.model = "gemini-2.5-flash"
 
     # ------------------------------------------------------------
-    # 1. Expand Keywords
+    # 🔹 CORE METHOD (Reusable)
+    # ------------------------------------------------------------
+    async def _generate(self, prompt: str) -> str:
+        """
+        Core LLM call.
+
+        WHY:
+        - Avoid duplicate code
+        - Central place for retry + error handling
+        """
+
+        url = f"{self.api_url}/{self.model}:generateContent?key={self.api_key}"
+
+        body = {
+            "contents": [
+                {"parts": [{"text": prompt}]}
+            ]
+        }
+
+        # Retry logic (IMPORTANT for production)
+        for attempt in range(3):
+            try:
+                async with httpx.AsyncClient(timeout=15) as client:
+                    response = await client.post(url, json=body)
+
+                # Handle rate limit (429)
+                if response.status_code == 429:
+                    # exponential backoff → wait more each retry
+                    await asyncio.sleep(2 ** attempt)
+                    continue
+
+                response.raise_for_status()
+                raw = response.json()
+
+                # Safe extraction (Gemini response can vary)
+                try:
+                    return raw["candidates"][0]["content"]["parts"][0]["text"]
+                except:
+                    return raw["candidates"][0]["content"]["parts"][0].get("raw_text", "")
+
+            except Exception:
+                # Retry with exponential backoff
+                await asyncio.sleep(2 ** attempt)
+
+        # Fallback response (VERY IMPORTANT)
+        return "Unable to generate response at the moment."
+
+    # ------------------------------------------------------------
+    # 🔹 KEYWORD EXPANSION
     # ------------------------------------------------------------
     async def expand_keywords(self, user_keywords: list[str]) -> list[str]:
+        """
+        WHY:
+        - Improves data fetching
+        - Expands search coverage
+        """
 
-        prompt = (
-            "Expand the following into exactly 10 SEO-optimized keywords.\n"
-            "Return ONLY the list, separated by commas. No numbering.\n\n"
-            f"User keywords: {user_keywords}"
-        )
+        prompt = f"""
+        Expand the following into exactly 10 SEO optimized keywords.
 
-        url = f"{self.api_url}/{self.model}:generateContent?key={self.api_key}"
+        Rules:
+        - Return ONLY comma separated values
+        - No numbering
 
-        body = {
-            "contents": [
-                {"parts": [{"text": prompt}]}
-            ]
-        }
+        Input: {user_keywords}
+        """
 
-        async with httpx.AsyncClient(timeout=20) as client:
-            response = await client.post(url, json=body)
+        text = await self._generate(prompt)
 
-        response.raise_for_status()
-        raw = response.json()
+        # Normalize response
+        text = text.replace("\n", ",").replace("•", ",").replace("-", ",")
 
-        # --------------------------------------------------------
-        # Safe extraction (Gemini sometimes changes response shape)
-        # --------------------------------------------------------
-        try:
-            text = raw["candidates"][0]["content"]["parts"][0]["text"]
-        except:
-            # fallback for alternate response format
-            text = raw["candidates"][0]["content"]["parts"][0].get("raw_text", "")
+        keywords = [kw.strip() for kw in text.split(",") if kw.strip()]
 
-        # Normalization: handle newlines / bullets / hyphens / pipes
-        text = text.replace("\n", ",").replace("•", ",").replace("-", ",").replace("|", ",")
+        # Ensure exactly 10 values
+        while len(keywords) < 10:
+            keywords.append(keywords[-1] if keywords else "AI")
 
-        # Split, strip, drop empty
-        expanded = [kw.strip() for kw in text.split(",") if kw.strip()]
-
-        # Guarantee exactly 10 keywords
-        if len(expanded) >= 10:
-            return expanded[:10]
-
-        # If Gemini returns fewer than 10 → regenerate
-        # (simple safe fallback: repeat keywords)
-        while len(expanded) < 10:
-            expanded.append(expanded[-1])
-
-        return expanded[:10]
+        return keywords[:10]
 
     # ------------------------------------------------------------
-    # 2. Raw Prompt (Idea generator)
+    # 🔹 GENERATE IDEAS (Structured Output)
     # ------------------------------------------------------------
-    async def raw_prompt(self, prompt: str) -> str:
+    async def generate_ideas(self, topic: str) -> list[str]:
+        """
+        WHY:
+        - Structured output is easier for backend
+        - Avoids messy parsing
+        """
 
-        url = f"{self.api_url}/{self.model}:generateContent?key={self.api_key}"
+        prompt = f"""
+        You are a content strategist.
 
-        body = {
-            "contents": [
-                {"parts": [{"text": prompt}]}
-            ]
-        }
+        Generate 5 content ideas for the topic: {topic}
 
-        async with httpx.AsyncClient(timeout=20) as client:
-            response = await client.post(url, json=body)
+        Return JSON:
+        {{
+            "ideas": ["idea1", "idea2", "idea3", "idea4", "idea5"]
+        }}
+        """
 
-        response.raise_for_status()
-        raw = response.json()
+        text = await self._generate(prompt)
 
-        # Safe extraction for Gemini shapes
-        try:
-            return raw["candidates"][0]["content"]["parts"][0]["text"]
-        except:
-            return raw["candidates"][0]["content"]["parts"][0].get("raw_text", "")
+        # NOTE: Later we will parse JSON properly
+        # For now simple fallback parsing
+        return [line.strip() for line in text.split("\n") if line.strip()]
+
+
+
+    async def generate_text(self, prompt: str) -> str:
+        """
+        Generic LLM call (safe public method)
+        """
+        return await self._generate(prompt)
