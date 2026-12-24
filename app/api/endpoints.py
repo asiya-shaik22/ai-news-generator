@@ -222,7 +222,6 @@ async def research(
 
         return ResearchResponse(
             query=request.query,
-            task="research",
             answer=result["answer"],
             sources=result.get("sources", []),
         )

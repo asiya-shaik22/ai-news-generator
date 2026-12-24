@@ -21,7 +21,7 @@ if TYPE_CHECKING:
     from app.models.article import Article
 
 
-# Dimension used by the nomic-embed-text embedding model.
+# Dimension used for vector embeddings. Must match the dimension used by the embedding provider.
 EMBEDDING_DIMENSION = 768
 
 
