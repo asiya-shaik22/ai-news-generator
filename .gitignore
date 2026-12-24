@@ -3,7 +3,6 @@ __pycache__/
 *.pyc
 
 .env
-.env.*
 *.sqlite3
 node_modules/
 .idea/
