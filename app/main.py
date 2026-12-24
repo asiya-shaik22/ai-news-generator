@@ -3,10 +3,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 
-from app.api.v1.endpoints import router
+from app.api.endpoints import router
 
 
-app = FastAPI(title="AI News Research and Idea Generator")
+app = FastAPI(title="AI-powered News Intelligence & Content Studio")
 
 # CORS (safe for now, can restrict later)
 app.add_middleware(
